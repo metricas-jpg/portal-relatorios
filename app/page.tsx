@@ -22,6 +22,11 @@ function ConteudoHome() {
   const { data: session, status } = useSession();
   const searchParams = useSearchParams();
   const erroUrl = searchParams.get('erro');
+  // e-mail recusado no login (só exibido como texto; ignora valores que não parecem e-mail)
+  const emailRecusado = (() => {
+    const e = (searchParams.get('email') || '').trim();
+    return e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : '';
+  })();
 
   const [relatorios, setRelatorios] = useState<Relatorio[]>([]);
   const [loading, setLoading] = useState(true);
@@ -230,7 +235,16 @@ function ConteudoHome() {
 
           {erroUrl === 'AcessoNegado' && (
             <div className="bg-red-500/10 text-red-300 text-xs p-3.5 rounded-xl border border-red-500/30 mb-6 text-left leading-relaxed">
-              <strong>Acesso negado:</strong> Seu e-mail não possui permissão concedida no Google Drive. Solicite a liberação ao administrador.
+              {emailRecusado ? (
+                <>
+                  <strong>Acesso negado:</strong> o e-mail <strong className="text-red-200 break-all">{emailRecusado}</strong> não tem acesso ao portal.
+                  <span className="block mt-1.5">Se você tem outra conta Google, clique em <strong>Entrar com o Google</strong> e escolha a conta liberada. Se for esta a conta certa, peça a liberação ao administrador.</span>
+                </>
+              ) : (
+                <>
+                  <strong>Acesso negado:</strong> a conta Google usada não tem acesso ao portal. Clique em <strong>Entrar com o Google</strong> e escolha a conta liberada, ou peça a liberação ao administrador.
+                </>
+              )}
             </div>
           )}
 
