@@ -3,6 +3,13 @@
   "acessos": [
     {
       "tipo": "email",
+      "valor": "julia.marques@sicoob.com.br",
+      "area": "portal",
+      "adicionado_por": "metricas@loggia.com.br",
+      "adicionado_em": "2026-12-01T18:41:53.325Z"
+    },
+    {
+      "tipo": "email",
       "valor": "kelly.valente@sicoob.com.br",
       "area": "portal",
       "adicionado_por": "metricas@loggia.com.br",
