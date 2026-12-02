@@ -8,6 +8,7 @@ import AjustePagina1 from './AjustePagina1';
 import { useModulos } from './Modulos';
 import { Setas, useEdicao } from './Edicao';
 import { avisarRelatorio } from './avisos-cliente';
+import { desdeDe, filtrarPrints, rotuloPrints } from '@/lib/modulos';
 import { ESCALA_RISCO, ESCALA_STATUS, nivelDaEscala, type Nivel } from '@/lib/escalas';
 import { REDES, marcarDivisao, type Relatorio as Dados, type ItemTimeline, type Tom } from '@/lib/relatorio';
 
@@ -358,10 +359,14 @@ function ControleAnexo({ lista, clip, n }: { lista: Dados['clippings']; clip: Da
 }
 
 export default function Relatorio({ r, planilha }: { r: Dados; planilha: string }) {
-  const { selecao: m, dataTimeline } = useModulos();
+  const { selecao: m, dataTimeline, prints, edicao, edicoesAte } = useModulos();
   const ed = useEdicao();
-  // ordem com as mudanças do modo edição (ainda não salvas ou já gravadas nesta sessão)
-  const clippings = ed.ordenar(r.clippings);
+  // prints das edições escolhidas no painel ("desde a edição"), na ordem do modo edição
+  // (mudanças ainda não salvas ou já gravadas nesta sessão). Só desta edição: o selo "Nova" sai.
+  const rotuloFiltro = rotuloPrints(prints, edicao, edicoesAte);
+  const soAtual = rotuloFiltro !== '' && desdeDe(prints, edicao, edicoesAte) >= edicao;
+  const clippings = ed.ordenar(filtrarPrints(r.clippings, prints, edicao, edicoesAte))
+    .map(c => (soAtual && c.nova ? { ...c, nova: false } : c));
   const timeline = useMemo(() => {
     const t = ed.ordenar(r.timeline).map(i => ({ ...i }));
     if (r.timeline.some(i => i.divisaoAbaixo)) marcarDivisao(t);
@@ -381,7 +386,7 @@ export default function Relatorio({ r, planilha }: { r: Dados; planilha: string 
       {m.anexos && clippings.map((c, i) => (
         <Fragment key={c.idUnico}>
           <ControleAnexo lista={clippings} clip={c} n={i + 1} />
-          <Anexo clip={c} indice={i} total={clippings.length} linha={linha} protagonismo={r.protagonismo} planilha={planilha} />
+          <Anexo clip={c} indice={i} total={clippings.length} filtro={rotuloFiltro} linha={linha} protagonismo={r.protagonismo} planilha={planilha} />
         </Fragment>
       ))}
     </>

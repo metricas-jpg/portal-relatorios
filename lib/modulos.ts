@@ -19,8 +19,47 @@ export type Selecao = Record<ModuloId, boolean>;
 export type DataTimeline = 'post' | 'coleta';
 export const ehDataTimeline = (v: unknown): v is DataTimeline => v === 'post' || v === 'coleta';
 
-/** escolha salva de uma edição (escolhas antigas não têm dataTimeline: vale 'post') */
-export interface EscolhaSalva { desligados: ModuloId[]; dataTimeline?: DataTimeline; por: string; em: string }
+/**
+ * Quais prints entram nos anexos (para enxugar o PDF). Guarda a intenção, não só o número:
+ * 'todos' = todas as edições até a escolhida; 'atual' = só a edição escolhida (na edição seguinte,
+ * continua "só a atual"); número X = da edição X até a escolhida (fica fixo).
+ */
+export type FiltroPrints = 'todos' | 'atual' | number;
+export const ehFiltroPrints = (v: unknown): v is FiltroPrints =>
+  v === 'todos' || v === 'atual' || (typeof v === 'number' && Number.isInteger(v) && v >= 1);
+
+/** primeira edição cujos prints entram (para o seletor "desde a edição") */
+export function desdeDe(filtro: FiltroPrints, atual: number, edicoes: number[]): number {
+  const primeira = edicoes[0] ?? atual;
+  if (filtro === 'todos') return primeira;
+  if (filtro === 'atual') return atual;
+  return Math.min(Math.max(filtro, primeira), atual);
+}
+/** escolha no seletor → o que se guarda */
+export function filtroDeDesde(desde: number, atual: number, edicoes: number[]): FiltroPrints {
+  if (desde <= (edicoes[0] ?? atual)) return 'todos';
+  if (desde >= atual) return 'atual';
+  return desde;
+}
+/**
+ * Prints que entram no relatório. Com uma edição só (ou "todos"), entram todos. Com filtro, ficam de fora
+ * as publicações sem edição (sem data e sem edicao_numero), e o painel avisa quantas são.
+ */
+export function filtrarPrints<T extends { edicao: number | null }>(lista: T[], filtro: FiltroPrints, atual: number, edicoes: number[]): T[] {
+  const desde = desdeDe(filtro, atual, edicoes);
+  if (edicoes.length < 2 || desde <= (edicoes[0] ?? atual)) return lista;
+  return lista.filter(c => c.edicao != null && c.edicao >= desde && c.edicao <= atual);
+}
+/** "da edição 03" / "das edições 03 a 05" (vazio = sem filtro) */
+export function rotuloPrints(filtro: FiltroPrints, atual: number, edicoes: number[]): string {
+  const desde = desdeDe(filtro, atual, edicoes);
+  if (edicoes.length < 2 || desde <= (edicoes[0] ?? atual)) return '';
+  const dd = (n: number) => String(n).padStart(2, '0');
+  return desde >= atual ? `da edição ${dd(atual)}` : `das edições ${dd(desde)} a ${dd(atual)}`;
+}
+
+/** escolha salva de uma edição (escolhas antigas não têm dataTimeline nem prints: valem 'post' e 'todos') */
+export interface EscolhaSalva { desligados: ModuloId[]; dataTimeline?: DataTimeline; prints?: FiltroPrints; por: string; em: string }
 export type EscolhasSalvas = Record<string, EscolhaSalva>;
 
 export const IDS = MODULOS.map(m => m.id) as ModuloId[];
@@ -51,16 +90,18 @@ export type Origem =
   | { tipo: 'anterior'; edicao: number; por: string; em: string }
   | { tipo: 'padrao' };
 
-export function resolver(salvas: EscolhasSalvas, edicao: number, cont: Record<ModuloId, number>): { selecao: Selecao; dataTimeline: DataTimeline; origem: Origem } {
+export interface Resolvida { selecao: Selecao; dataTimeline: DataTimeline; prints: FiltroPrints; origem: Origem }
+export function resolver(salvas: EscolhasSalvas, edicao: number, cont: Record<ModuloId, number>): Resolvida {
   const dataDe = (e: EscolhaSalva) => (ehDataTimeline(e.dataTimeline) ? e.dataTimeline : 'post');
+  const printsDe = (e: EscolhaSalva) => (ehFiltroPrints(e.prints) ? e.prints : 'todos');
   const propria = salvas[String(edicao)];
-  if (propria) return { selecao: selecaoDe(propria.desligados), dataTimeline: dataDe(propria), origem: { tipo: 'edicao', edicao, por: propria.por, em: propria.em } };
+  if (propria) return { selecao: selecaoDe(propria.desligados), dataTimeline: dataDe(propria), prints: printsDe(propria), origem: { tipo: 'edicao', edicao, por: propria.por, em: propria.em } };
   const anterior = Object.keys(salvas).map(Number).filter(n => n < edicao).sort((x, y) => y - x)[0];
   if (anterior != null) {
     const s = salvas[String(anterior)];
-    return { selecao: selecaoDe(s.desligados), dataTimeline: dataDe(s), origem: { tipo: 'anterior', edicao: anterior, por: s.por, em: s.em } };
+    return { selecao: selecaoDe(s.desligados), dataTimeline: dataDe(s), prints: printsDe(s), origem: { tipo: 'anterior', edicao: anterior, por: s.por, em: s.em } };
   }
-  return { selecao: padrao(cont), dataTimeline: 'post', origem: { tipo: 'padrao' } };
+  return { selecao: padrao(cont), dataTimeline: 'post', prints: 'todos', origem: { tipo: 'padrao' } };
 }
 
 /** a que módulo um aviso do painel amarelo se refere (null = geral, sempre aparece) */

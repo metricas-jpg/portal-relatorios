@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useEdicao } from './Edicao';
+import { useModulos } from './Modulos';
+import { filtrarPrints } from '@/lib/modulos';
 
 /**
  * Botão "Gerar Relatório Final": espera os prints dos anexos terminarem de carregar
@@ -11,7 +13,10 @@ import { useEdicao } from './Edicao';
  * O título da aba é usado pelo navegador como nome sugerido do PDF ("Salvar como PDF")
  * e como título dentro do arquivo. Ele é definido ao abrir a página e de novo antes de imprimir.
  */
-export default function PrintController({ totalAnexos, nomeArquivo }: { totalAnexos: number; nomeArquivo: string }) {
+export default function PrintController({ anexos, nomeArquivo }: { anexos: { edicao: number | null }[]; nomeArquivo: string }) {
+  // anexos com print que vão de fato para o PDF (módulo ligado e recorte por edição do painel)
+  const mod = useModulos();
+  const totalAnexos = mod.ligado('anexos') ? filtrarPrints(anexos, mod.prints, mod.edicao, mod.edicoesAte).length : 0;
   const [pendentes, setPendentes] = useState(0);
   const [esperando, setEsperando] = useState(false);
   const esperandoRef = useRef(false);

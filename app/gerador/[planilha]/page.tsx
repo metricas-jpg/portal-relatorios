@@ -89,7 +89,8 @@ export default async function RelatorioPage({ params, searchParams }: Props) {
   ).size;
 
   return (
-    <ModulosProvider planilha={planilha} edicao={atual.numero} contagem={contagens(r)} semColeta={r.timeline.filter(i => i.tom !== 'next' && !i.dataColeta).length}>
+    <ModulosProvider planilha={planilha} edicao={atual.numero} contagem={contagens(r)} semColeta={r.timeline.filter(i => i.tom !== 'next' && !i.dataColeta).length}
+      edicoesAte={r.edicoesAte} edicoesAnexos={r.clippings.map(c => c.edicao)}>
     <EdicaoProvider planilha={planilha} temPrioridade={r.temPrioridade} itens={[...r.timeline, ...r.clippings]}>
     <div className="doc">
       {/* barra de controle (não sai na impressão) */}
@@ -112,7 +113,7 @@ export default async function RelatorioPage({ params, searchParams }: Props) {
           </div>
           <div className="flex items-center gap-4 shrink-0">
           <InterruptorEdicao />
-          <PrintController totalAnexos={r.clippings.filter(c => c.printUrl).length} nomeArquivo={nomeArquivo(r, monitoramento.nome)} />
+          <PrintController anexos={r.clippings.filter(c => c.printUrl).map(c => ({ edicao: c.edicao }))} nomeArquivo={nomeArquivo(r, monitoramento.nome)} />
           </div>
         </div>
         {(eds.length > 1 || atual.descricao) && (

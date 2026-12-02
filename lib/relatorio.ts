@@ -155,6 +155,8 @@ export interface Clipping extends Reordenavel {
   nova: boolean;
   /** posicao_citacao da planilha (vazio = o site procura "Sicoob" no print) */
   posicaoCitacao: string;
+  /** edição da publicação (edicao_numero ou pela data); null = sem data e sem edicao_numero */
+  edicao: number | null;
 }
 export interface Acionamento { data: string; veiculo: string; jornalista: string; pauta: string; atendido: string; emAberto: boolean }
 
@@ -162,6 +164,8 @@ export interface Relatorio {
   orgao: string; titulo: string; unidade: string;
   /** linha de datas da página 1: 1º inicio_monitoramento do caso e ultima_atualizacao + hora_atualizacao da edição */
   inicio: string; edicao: string; atualizadoEm: string;
+  /** número da edição escolhida e as edições até ela (para o filtro de prints por edição) */
+  edicaoNumero: number; edicoesAte: number[];
   /** ultima_atualizacao de Configuracoes_Gerais: data da edição (cabeçalho interno e nome do PDF) */
   ultimaAtualizacao: string;
   risco: { nivel: string; cor: string; tendencia: string; texto: string };
@@ -431,7 +435,7 @@ export function montarRelatorio(dados: RelatorioDados): Relatorio {
       idUnico: `clip_${i}`, rede: r.rede || 'imp', veiculo: r.plataforma && r.plataforma !== '-' ? r.plataforma : '',
       titulo: r.fato, dataPost: r.dPost ? `${ddmm(r.dPost)}/${r.dPost.ano}` : r.dataPost, dataColeta: r.dataColeta,
       link: r.linkMateria, autoria: r.autoria, tonalidade: r.tonalidade, tom: tomDaTonalidade(r.tonalidade) || 'acl',
-      trecho: r.trecho, printUrl: r.printUrl, nova: !primeira && daEdicao(r.ed), posicaoCitacao: r.posicaoCitacao || '',
+      trecho: r.trecho, printUrl: r.printUrl, nova: !primeira && daEdicao(r.ed), posicaoCitacao: r.posicaoCitacao || '', edicao: r.ed,
       linha: r.linha, idPrint: r.idPrint, fato: r.fato, prioridade: r.prioridade,
       // empate = mesmo dia de coleta e mesmo dia de post
       grupo: r.dColeta || r.dPost ? `${r.dColeta ? chaveDia(r.dColeta) : '-'}|${r.dPost ? chaveDia(r.dPost) : '-'}` : '',
@@ -460,6 +464,8 @@ export function montarRelatorio(dados: RelatorioDados): Relatorio {
     orgao: orgaoComQuebra(geral.titulo_orgao),
     titulo: geral.titulo_crise || '', unidade: geral.subtitulo_unidade || '',
     inicio, edicao: geral.edicao_numero || '',
+    edicaoNumero: N,
+    edicoesAte: [...new Set([...edicoes.map(e => e.numero).filter(n => n <= N), N])].sort((x, y) => x - y),
     atualizadoEm, ultimaAtualizacao: ultima,
     risco: { nivel: nivelRisco, cor: corRisco, tendencia: geral.risco_tendencia || '', texto: geral.risco_texto || '' },
     status: { nivel: geral.status_crise || '', tendencia: geral.status_tendencia || '', texto: geral.status_texto || '' },
