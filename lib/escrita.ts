@@ -72,7 +72,10 @@ export async function gravarPrioridades(planilha: string, itens: ItemPrioridade[
         range: { sheetId: aba.sheetId, startRowIndex: it.linha - 1, endRowIndex: it.linha, startColumnIndex: p.prioridade, endColumnIndex: p.prioridade + 1 },
         rows: [{ values: [{
           userEnteredValue: it.prioridade == null ? undefined : { numberValue: it.prioridade },
-          note: it.prioridade == null ? '' : `Ordem definida pelo gerador por ${email} em ${quando}.`,
+          // apagar também deixa rastro: a nota registra quem voltou à ordem automática e quando
+          note: it.prioridade == null
+            ? `Ordem apagada pelo gerador (volta à ordem automática) por ${email} em ${quando}.`
+            : `Ordem definida pelo gerador por ${email} em ${quando}.`,
         }] }],
         fields: 'userEnteredValue,note',
       },

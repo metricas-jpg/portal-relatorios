@@ -230,7 +230,11 @@ function ControleTimeline({ lista, item }: { lista: ItemTimeline[]; item: ItemTi
   const k = grupo.indexOf(item);
   return (
     <span className="tl-mover print-hidden">
-      <Setas rotulo={item.texto.slice(0, 40)} podeSubir={k > 0} podeDescer={k < grupo.length - 1} onMover={d => ed.mover(lista, item.linha, d)} />
+      <Setas
+        rotulo={item.texto.slice(0, 40)} podeSubir={k > 0} podeDescer={k < grupo.length - 1}
+        onMover={d => ed.mover(lista, item.linha, d)} onPara={d => ed.moverPara(lista, item.linha, d)}
+        onVoltar={k === 0 && ed.grupoManual(lista, item.linha) ? () => ed.voltarGrupo(lista, item.linha) : undefined}
+      />
     </span>
   );
 }
@@ -352,7 +356,13 @@ function ControleAnexo({ lista, clip, n }: { lista: Dados['clippings']; clip: Da
     <div className="print-hidden w-full max-w-[595pt] -mb-3 flex items-center gap-3 rounded-t-xl border border-b-0 border-dashed border-[#00AE9D] bg-[#F2FBFA] px-4 py-2 text-xs text-[#00695F]">
       <span className="font-bold text-[#003641]">⇅ Publicação {n}</span>
       <span className="min-w-0 truncate">empatada com {grupo.length - 1} {grupo.length === 2 ? 'publicação' : 'publicações'} (coleta {clip.dataColeta.split(/[\s,]/)[0]} · post {clip.dataPost})</span>
-      <span className="ml-auto"><Setas rotulo={clip.titulo.slice(0, 40)} podeSubir={k > 0} podeDescer={k < grupo.length - 1} onMover={d => ed.mover(lista, clip.linha, d)} /></span>
+      <span className="ml-auto">
+        <Setas
+          rotulo={clip.titulo.slice(0, 40)} podeSubir={k > 0} podeDescer={k < grupo.length - 1}
+          onMover={d => ed.mover(lista, clip.linha, d)} onPara={d => ed.moverPara(lista, clip.linha, d)}
+          onVoltar={k === 0 && ed.grupoManual(lista, clip.linha) ? () => ed.voltarGrupo(lista, clip.linha) : undefined}
+        />
+      </span>
     </div>
   );
 }

@@ -1,33 +1,50 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Reordenavel } from '@/lib/relatorio';
 
 /**
- * Modo edição do gerador (interruptor na barra). Nesta fase:
+ * Modo edição do gerador (interruptor na barra):
  * - mostra o painel "Montar relatório";
  * - permite reordenar itens EMPATADOS (mesma Data Coleta e mesma Data do post, nos anexos; mesmo
- *   dia de post, na linha do tempo) com ↑ ↓, e gravar a ordem na coluna "prioridade" da planilha.
+ *   dia de post, na linha do tempo) com ↑ ↓, ⤒ (topo do grupo) e ⤓ (fim do grupo);
+ * - GRAVA SOZINHO na coluna "prioridade" da planilha, ~1,5 s depois da última mudança (sem botão
+ *   "Salvar": antes, ordens feitas na tela se perdiam quando o PDF era gerado sem salvar);
+ * - ↺ em cada grupo volta aquele grupo à ordem automática; "Voltar tudo" pede confirmação.
  * A ordem editada vale para as duas listas: a prioridade é por linha da planilha.
  * Desligado, a tela fica igual ao PDF.
  */
 
-type Status = { tipo: 'ocioso' } | { tipo: 'salvando' } | { tipo: 'salvo'; linhas: number[] } | { tipo: 'erro'; mensagem: string };
+type Status = { tipo: 'ocioso' } | { tipo: 'salvando' } | { tipo: 'salvo'; linhas: number[]; em: string } | { tipo: 'erro'; mensagem: string };
+
+/** espera depois da última mudança antes de gravar (junta vários cliques numa gravação só) */
+const ESPERA_MS = 1500;
+export const AVISO_PERDA = 'Se este salvamento não for concluído, todas as alterações de ordem serão perdidas.';
 
 interface Contexto {
   ligado: boolean;
   alternar: () => void;
   /** a planilha tem a coluna prioridade */
   temPrioridade: boolean;
-  /** devolve os itens na ordem atual (com as mudanças ainda não salvas) */
+  /** devolve os itens na ordem atual (com as mudanças ainda não gravadas) */
   ordenar: <T extends Reordenavel>(itens: T[]) => T[];
-  /** move o item dentro do seu grupo de empate (na lista já ordenada) */
+  /** move o item uma posição dentro do seu grupo de empate (na lista já ordenada) */
   mover: <T extends Reordenavel>(lista: T[], linha: number, direcao: -1 | 1) => void;
+  /** leva o item para o topo ou o fim do seu grupo de empate */
+  moverPara: <T extends Reordenavel>(lista: T[], linha: number, destino: 'topo' | 'fim') => void;
+  /** volta o grupo do item à ordem automática (apaga a prioridade do grupo) */
+  voltarGrupo: <T extends Reordenavel>(lista: T[], linha: number) => void;
+  /** o grupo do item tem ordem manual */
+  grupoManual: <T extends Reordenavel>(lista: T[], linha: number) => boolean;
   /** tamanho do grupo de empate do item na lista (1 = sem empate) */
   empatados: <T extends Reordenavel>(lista: T[], item: T) => number;
+  /** mudanças ainda não gravadas na planilha (inclui as que estão sendo gravadas) */
   pendentes: number;
-  salvar: () => Promise<void>;
-  descartar: () => void;
+  /** itens e grupos com ordem manual no relatório (para a confirmação de "Voltar tudo") */
+  manuais: { itens: number; grupos: number };
+  /** grava agora o que estiver pendente; true = nada ficou sem gravar */
+  garantirSalvo: () => Promise<boolean>;
+  tentarDeNovo: () => void;
   voltarAutomatica: () => void;
   status: Status;
 }
@@ -35,8 +52,9 @@ interface Contexto {
 const Ctx = createContext<Contexto | null>(null);
 
 const SEM_EDICAO: Contexto = {
-  ligado: false, alternar: () => {}, temPrioridade: false, ordenar: i => i, mover: () => {}, empatados: () => 1,
-  pendentes: 0, salvar: async () => {}, descartar: () => {}, voltarAutomatica: () => {}, status: { tipo: 'ocioso' },
+  ligado: false, alternar: () => {}, temPrioridade: false, ordenar: i => i, mover: () => {}, moverPara: () => {},
+  voltarGrupo: () => {}, grupoManual: () => false, empatados: () => 1, pendentes: 0, manuais: { itens: 0, grupos: 0 },
+  garantirSalvo: async () => true, tentarDeNovo: () => {}, voltarAutomatica: () => {}, status: { tipo: 'ocioso' },
 };
 export const useEdicao = () => useContext(Ctx) ?? SEM_EDICAO;
 
@@ -49,6 +67,7 @@ function blocos<T extends Reordenavel>(lista: T[]): T[][] {
   });
   return out;
 }
+const blocoDe = <T extends Reordenavel>(lista: T[], linha: number) => blocos(lista).find(b => b.some(i => i.linha === linha));
 
 export function EdicaoProvider({ planilha, temPrioridade, itens, children }: {
   planilha: string; temPrioridade: boolean;
@@ -57,11 +76,12 @@ export function EdicaoProvider({ planilha, temPrioridade, itens, children }: {
   children: ReactNode;
 }) {
   const [ligado, setLigado] = useState(false);
-  // prioridades alteradas nesta tela (linha → prioridade; null = apagar)
+  // prioridades alteradas nesta tela e ainda não gravadas (linha → prioridade; null = apagar)
   const [mudancas, setMudancas] = useState<Map<number, number | null>>(new Map());
-  // prioridades já gravadas nesta sessão (a página não recarrega depois de salvar)
+  // prioridades já gravadas nesta sessão (a página não recarrega depois de gravar)
   const [gravadas, setGravadas] = useState<Map<number, number | null>>(new Map());
   const [status, setStatus] = useState<Status>({ tipo: 'ocioso' });
+  const [emVoo, setEmVoo] = useState(false);
 
   const porLinha = useMemo(() => {
     const m = new Map<number, Reordenavel>();
@@ -69,11 +89,99 @@ export function EdicaoProvider({ planilha, temPrioridade, itens, children }: {
     return m;
   }, [itens]);
 
+  // refs com o estado mais recente, para a gravação (que roda fora do ciclo de render)
+  const mudRef = useRef(mudancas);
+  const gravRef = useRef(gravadas);
+  const porLinhaRef = useRef(porLinha);
+  useEffect(() => { mudRef.current = mudancas; }, [mudancas]);
+  useEffect(() => { gravRef.current = gravadas; }, [gravadas]);
+  useEffect(() => { porLinhaRef.current = porLinha; }, [porLinha]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const voo = useRef<Promise<boolean> | null>(null);
+
+  const atual = useCallback((linha: number, it?: Reordenavel) => {
+    if (gravRef.current.has(linha)) return gravRef.current.get(linha) ?? null;
+    return (it ?? porLinhaRef.current.get(linha))?.prioridade ?? null;
+  }, []);
+
   const prio = useCallback((it: Reordenavel) => {
     if (mudancas.has(it.linha)) return mudancas.get(it.linha) ?? null;
     if (gravadas.has(it.linha)) return gravadas.get(it.linha) ?? null;
     return it.prioridade;
   }, [mudancas, gravadas]);
+
+  // só conta o que de fato difere do que está na planilha
+  const alteradas = useMemo(() => [...mudancas].filter(([linha, p]) => porLinha.has(linha) && atual(linha) !== p),
+    [mudancas, porLinha, atual]);
+
+  /** uma gravação: manda o que está pendente; mudanças feitas durante o envio ficam para a próxima */
+  const gravarUmaVez = useCallback(async (): Promise<boolean> => {
+    const lote = [...mudRef.current].filter(([linha, p]) => porLinhaRef.current.has(linha) && atual(linha) !== p);
+    if (!lote.length) { mudRef.current = new Map(); setMudancas(mudRef.current); return true; }
+    setStatus({ tipo: 'salvando' });
+    try {
+      const res = await fetch('/api/prioridade', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planilha,
+          itens: lote.map(([linha, prioridade]) => {
+            const it = porLinhaRef.current.get(linha)!;
+            return { linha, prioridade, idPrint: it.idPrint, fato: it.fato };
+          }),
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || `O servidor respondeu ${res.status}`);
+      const g = new Map(gravRef.current); lote.forEach(([l, p]) => g.set(l, p));
+      gravRef.current = g; setGravadas(g);
+      // tira das pendentes só o que foi gravado com o mesmo valor (o que mudou durante o envio fica)
+      const m = new Map(mudRef.current); lote.forEach(([l, p]) => { if (m.get(l) === p) m.delete(l); });
+      mudRef.current = m; setMudancas(m);
+      setStatus({ tipo: 'salvo', linhas: d.gravadas || lote.map(([l]) => l), em: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) });
+      return true;
+    } catch (e) {
+      setStatus({ tipo: 'erro', mensagem: (e as Error).message });
+      return false;
+    }
+  }, [planilha, atual]);
+
+  /** grava até não sobrar nada pendente (ou até dar erro); uma gravação por vez */
+  const gravarRef = useRef<() => Promise<boolean>>(async () => true);
+  const gravar = useCallback((): Promise<boolean> => {
+    if (voo.current) return voo.current.then(ok => (ok ? gravarRef.current() : false));
+    setEmVoo(true);
+    const p = (async () => {
+      let ok = await gravarUmaVez();
+      // mudanças feitas enquanto gravava: mais uma rodada
+      while (ok && [...mudRef.current].some(([l, v]) => porLinhaRef.current.has(l) && atual(l) !== v)) {
+        await new Promise(r => setTimeout(r, 50));
+        ok = await gravarUmaVez();
+      }
+      return ok;
+    })();
+    voo.current = p;
+    p.finally(() => { voo.current = null; setEmVoo(false); });
+    return p;
+  }, [gravarUmaVez, atual]);
+  useEffect(() => { gravarRef.current = gravar; }, [gravar]);
+
+  const agendar = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { timer.current = null; void gravar(); }, ESPERA_MS);
+  }, [gravar]);
+
+  const garantirSalvo = useCallback(async () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    return gravar();
+  }, [gravar]);
+
+  const aplicar = useCallback((novas: [number, number | null][]) => {
+    if (!novas.length) return;
+    const n = new Map(mudRef.current); novas.forEach(([l, p]) => n.set(l, p));
+    mudRef.current = n; setMudancas(n);
+    setStatus(s => (s.tipo === 'erro' ? s : { tipo: 'ocioso' }));
+    agendar();
+  }, [agendar]);
 
   const ordenar = useCallback(<T extends Reordenavel>(lista: T[]): T[] => {
     if (!mudancas.size && !gravadas.size) return lista;
@@ -88,71 +196,61 @@ export function EdicaoProvider({ planilha, temPrioridade, itens, children }: {
     return lista.filter(i => i.grupo === item.grupo).length;
   }, []);
 
+  /** grava a nova ordem do bloco como 1, 2, 3… */
+  const numerar = useCallback(<T extends Reordenavel>(nova: T[]) => aplicar(nova.map((it, k) => [it.linha, k + 1])), [aplicar]);
+
   const mover = useCallback(<T extends Reordenavel>(lista: T[], linha: number, direcao: -1 | 1) => {
-    const bloco = blocos(lista).find(b => b.some(i => i.linha === linha));
+    const bloco = blocoDe(lista, linha);
     if (!bloco || bloco.length < 2) return;
     const i = bloco.findIndex(x => x.linha === linha), j = i + direcao;
     if (j < 0 || j >= bloco.length) return;
     const nova = [...bloco];
     [nova[i], nova[j]] = [nova[j], nova[i]];
-    setMudancas(m => {
-      const n = new Map(m);
-      nova.forEach((it, k) => n.set(it.linha, k + 1));
-      return n;
-    });
-    setStatus({ tipo: 'ocioso' });
-  }, []);
+    numerar(nova);
+  }, [numerar]);
 
-  // só conta o que de fato difere do que está na planilha
-  const alteradas = useMemo(() => [...mudancas].filter(([linha, p]) => {
-    const it = porLinha.get(linha);
-    const atual = gravadas.has(linha) ? gravadas.get(linha) ?? null : it?.prioridade ?? null;
-    return it && atual !== p;
-  }), [mudancas, gravadas, porLinha]);
+  const moverPara = useCallback(<T extends Reordenavel>(lista: T[], linha: number, destino: 'topo' | 'fim') => {
+    const bloco = blocoDe(lista, linha);
+    if (!bloco || bloco.length < 2) return;
+    const it = bloco.find(x => x.linha === linha)!;
+    const resto = bloco.filter(x => x.linha !== linha);
+    numerar(destino === 'topo' ? [it, ...resto] : [...resto, it]);
+  }, [numerar]);
 
-  const salvar = useCallback(async () => {
-    if (!alteradas.length) return;
-    setStatus({ tipo: 'salvando' });
-    try {
-      const res = await fetch('/api/prioridade', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          planilha,
-          itens: alteradas.map(([linha, prioridade]) => {
-            const it = porLinha.get(linha)!;
-            return { linha, prioridade, idPrint: it.idPrint, fato: it.fato };
-          }),
-        }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || `O servidor respondeu ${res.status}`);
-      setGravadas(g => { const n = new Map(g); alteradas.forEach(([l, p]) => n.set(l, p)); return n; });
-      setMudancas(new Map());
-      setStatus({ tipo: 'salvo', linhas: d.gravadas || alteradas.map(([l]) => l) });
-    } catch (e) {
-      setStatus({ tipo: 'erro', mensagem: (e as Error).message });
-    }
-  }, [alteradas, planilha, porLinha]);
+  const grupoManual = useCallback(<T extends Reordenavel>(lista: T[], linha: number) =>
+    (blocoDe(lista, linha) || []).some(it => prio(it) != null), [prio]);
 
-  const descartar = useCallback(() => { setMudancas(new Map()); setStatus({ tipo: 'ocioso' }); }, []);
+  const voltarGrupo = useCallback(<T extends Reordenavel>(lista: T[], linha: number) => {
+    aplicar((blocoDe(lista, linha) || []).filter(it => prio(it) != null).map(it => [it.linha, null]));
+  }, [aplicar, prio]);
 
-  // "Voltar à ordem automática": apaga a prioridade de todos os itens que têm uma
+  const manuais = useMemo(() => {
+    const comOrdem = itens.filter(it => prio(it) != null);
+    return { itens: new Set(comOrdem.map(i => i.linha)).size, grupos: new Set(comOrdem.map(i => i.grupo || `l${i.linha}`)).size };
+  }, [itens, prio]);
+
+  // "Voltar tudo à ordem automática": apaga a prioridade de todos os itens que têm uma
   const voltarAutomatica = useCallback(() => {
-    setMudancas(() => {
-      const n = new Map<number, number | null>();
-      porLinha.forEach((it, linha) => {
-        const atual = gravadas.has(linha) ? gravadas.get(linha) ?? null : it.prioridade;
-        if (atual != null) n.set(linha, null);
-      });
-      return n;
-    });
-    setStatus({ tipo: 'ocioso' });
-  }, [porLinha, gravadas]);
+    const novas: [number, number | null][] = [];
+    porLinha.forEach((it, linha) => { if (prio(it) != null) novas.push([linha, null]); });
+    aplicar(novas);
+  }, [porLinha, prio, aplicar]);
+
+  const pendentes = alteradas.length;
+
+  // sair ou recarregar a página com ordem ainda não gravada: o navegador pede confirmação
+  // (os navegadores mostram o próprio texto; o aviso completo fica no selo de status da tela)
+  useEffect(() => {
+    if (!pendentes && !emVoo) return;
+    const aviso = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = AVISO_PERDA; return AVISO_PERDA; };
+    window.addEventListener('beforeunload', aviso);
+    return () => window.removeEventListener('beforeunload', aviso);
+  }, [pendentes, emVoo]);
 
   const valor = useMemo<Contexto>(() => ({
-    ligado, alternar: () => setLigado(l => !l), temPrioridade, ordenar, mover, empatados,
-    pendentes: alteradas.length, salvar, descartar, voltarAutomatica, status,
-  }), [ligado, temPrioridade, ordenar, mover, empatados, alteradas.length, salvar, descartar, voltarAutomatica, status]);
+    ligado, alternar: () => setLigado(l => !l), temPrioridade, ordenar, mover, moverPara, voltarGrupo, grupoManual, empatados,
+    pendentes, manuais, garantirSalvo, tentarDeNovo: () => { void gravar(); }, voltarAutomatica, status,
+  }), [ligado, temPrioridade, ordenar, mover, moverPara, voltarGrupo, grupoManual, empatados, pendentes, manuais, garantirSalvo, gravar, voltarAutomatica, status]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
@@ -177,46 +275,86 @@ export function InterruptorEdicao() {
   );
 }
 
-/** faixa abaixo da barra, com salvar / voltar à ordem automática */
+/** faixa abaixo da barra: explica o modo e oferece "Voltar tudo à ordem automática" */
 export function FaixaEdicao({ grupos }: { grupos: number }) {
   const e = useEdicao();
   if (!e.ligado) return null;
-  const st = e.status;
+  const voltarTudo = () => {
+    const { itens, grupos: g } = e.manuais;
+    if (!itens) return;
+    if (!window.confirm(`Isto apaga a ordem manual de ${itens} ${itens === 1 ? 'item' : 'itens'} em ${g} ${g === 1 ? 'grupo' : 'grupos'}, em todas as edições deste relatório, e volta tudo à ordem automática. Continuar?`)) return;
+    e.voltarAutomatica();
+  };
   return (
-    <div className="print-hidden w-full max-w-[595pt] rounded-xl border border-[#B5E6E0] bg-[#E3F6F4] text-[#00695F] px-4 py-3 text-xs flex flex-wrap items-center gap-x-4 gap-y-2" aria-live="polite">
+    <div className="print-hidden w-full max-w-[595pt] rounded-xl border border-[#B5E6E0] bg-[#E3F6F4] text-[#00695F] px-4 py-3 text-xs flex flex-wrap items-center gap-x-4 gap-y-2">
       <span className="min-w-0 flex-1">
         <b className="text-[#003641]">Modo edição.</b>{' '}
         {!e.temPrioridade
           ? <>Para reordenar empates nesta planilha, crie a coluna <b>prioridade</b> no Registro_Central e recarregue a página.</>
           : grupos
-            ? <>Use ↑ ↓ para reordenar itens com a mesma data ({grupos} {grupos === 1 ? 'grupo empatado' : 'grupos empatados'}).</>
+            ? <>Use ↑ ↓ ⤒ ⤓ para reordenar itens com a mesma data ({grupos} {grupos === 1 ? 'grupo empatado' : 'grupos empatados'}). A ordem é gravada na planilha sozinha; ↺ volta um grupo à ordem automática.</>
             : <>Nenhum item empatado neste relatório.</>}
-        {st.tipo === 'salvo' && <span className="block mt-1 text-[#00695F]">✓ Prioridade gravada na planilha (linha {st.linhas.join(', ')}).</span>}
-        {st.tipo === 'erro' && <span className="block mt-1 text-red-700">{st.mensagem}</span>}
       </span>
-      {e.temPrioridade && (
-        <span className="flex items-center gap-2">
-          <button type="button" onClick={e.voltarAutomatica} className="font-semibold text-[#003641] hover:underline">Voltar à ordem automática</button>
-          {e.pendentes > 0 && <button type="button" onClick={e.descartar} className="font-semibold text-[#003641] hover:underline">Descartar</button>}
-          <button
-            type="button" onClick={e.salvar} disabled={!e.pendentes || st.tipo === 'salvando'}
-            className="rounded-lg bg-[#003641] text-white font-bold px-3 py-1.5 disabled:opacity-40"
-          >
-            {st.tipo === 'salvando' ? 'Salvando…' : e.pendentes ? `Salvar na planilha (${e.pendentes})` : 'Salvar na planilha'}
-          </button>
-        </span>
+      {e.temPrioridade && e.manuais.itens > 0 && (
+        <button type="button" onClick={voltarTudo} className="font-semibold text-[#003641] hover:underline">Voltar tudo à ordem automática</button>
       )}
     </div>
   );
 }
 
-/** botões ↑ ↓ (não saem no PDF) */
-export function Setas({ podeSubir, podeDescer, onMover, rotulo }: { podeSubir: boolean; podeDescer: boolean; onMover: (d: -1 | 1) => void; rotulo: string }) {
+/** selo fixo no canto da tela com o estado da gravação (visível em qualquer ponto da rolagem) */
+export function StatusGravacao() {
+  const e = useEdicao();
+  const st = e.status;
+  const pendente = e.pendentes > 0 || st.tipo === 'salvando';
+  if (!e.temPrioridade || (!e.ligado && !pendente && st.tipo !== 'erro')) return null;
+  if (st.tipo === 'ocioso' && !pendente) return null;
+  const erro = st.tipo === 'erro';
+  return (
+    <div
+      role="status" aria-live="polite"
+      className={`print-hidden fixed bottom-5 right-5 z-50 max-w-xs rounded-xl border px-4 py-3 text-xs shadow-lg ${erro ? 'border-red-300 bg-red-50 text-red-800' : pendente ? 'border-[#E5E7A0] bg-[#FBFCE8] text-[#5A5F00]' : 'border-[#B5E6E0] bg-white text-[#00695F]'}`}
+    >
+      {erro ? (
+        <>
+          <b className="block">A ordem não foi salva na planilha.</b>
+          <span className="block mt-0.5">{st.mensagem}</span>
+          <span className="block mt-1">{AVISO_PERDA}</span>
+          <button type="button" onClick={e.tentarDeNovo} className="mt-2 rounded-md bg-red-700 px-2.5 py-1 font-bold text-white hover:bg-red-800">Tentar de novo</button>
+        </>
+      ) : pendente ? (
+        <>
+          <b className="block">Salvando a ordem na planilha…</b>
+          <span className="block mt-0.5">{AVISO_PERDA}</span>
+        </>
+      ) : st.tipo === 'salvo' ? (
+        <b>✓ Ordem salva na planilha às {st.em}.</b>
+      ) : null}
+    </div>
+  );
+}
+
+/** botões ⤒ ↑ ↓ ⤓ e ↺ (não saem no PDF) */
+export function Setas({ podeSubir, podeDescer, onMover, onPara, onVoltar, rotulo }: {
+  podeSubir: boolean; podeDescer: boolean; rotulo: string;
+  onMover: (d: -1 | 1) => void;
+  onPara?: (destino: 'topo' | 'fim') => void;
+  /** volta o grupo à ordem automática (só aparece se o grupo tem ordem manual) */
+  onVoltar?: () => void;
+}) {
   const cls = 'w-[18pt] h-[16pt] grid place-items-center rounded-md border border-[#B5E6E0] bg-white text-[#00695F] font-bold hover:bg-[#E3F6F4] disabled:opacity-30';
   return (
     <span className="print-hidden inline-flex gap-1">
+      {onPara && <button type="button" className={cls} disabled={!podeSubir} onClick={() => onPara('topo')} aria-label={`Levar ao topo do grupo: ${rotulo}`} title="Topo do grupo">⤒</button>}
       <button type="button" className={cls} disabled={!podeSubir} onClick={() => onMover(-1)} aria-label={`Subir ${rotulo}`}>↑</button>
       <button type="button" className={cls} disabled={!podeDescer} onClick={() => onMover(1)} aria-label={`Descer ${rotulo}`}>↓</button>
+      {onPara && <button type="button" className={cls} disabled={!podeDescer} onClick={() => onPara('fim')} aria-label={`Levar ao fim do grupo: ${rotulo}`} title="Fim do grupo">⤓</button>}
+      {onVoltar && (
+        <button
+          type="button" className={cls} onClick={() => { if (window.confirm('Voltar este grupo à ordem automática?')) onVoltar(); }}
+          aria-label="Voltar este grupo à ordem automática" title="Voltar este grupo à ordem automática"
+        >↺</button>
+      )}
     </span>
   );
 }
