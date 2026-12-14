@@ -11,7 +11,7 @@ import PainelAvisos from '../PainelAvisos';
 import Relatorio from '../Relatorio';
 import SeletorEdicao from '../SeletorEdicao';
 import { ModulosProvider, PainelModulos } from '../Modulos';
-import { EdicaoProvider, FaixaEdicao, InterruptorEdicao } from '../Edicao';
+import { EdicaoProvider, FaixaEdicao, InterruptorEdicao, StatusGravacao } from '../Edicao';
 import { contagens } from '@/lib/modulos';
 import { AcessoRestrito, AvisoErro, TelaSelecao } from '../Moldura';
 import '../gerador.css';
@@ -126,6 +126,7 @@ export default async function RelatorioPage({ params, searchParams }: Props) {
       </header>
 
       <FaixaEdicao grupos={grupos} />
+      <StatusGravacao />
 
       <PainelModulos edicao={atual.numero} />
 
