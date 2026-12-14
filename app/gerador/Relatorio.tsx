@@ -98,11 +98,12 @@ function Grafico({ r }: { r: Dados }) {
 
 function Pagina1({ r }: { r: Dados }) {
   const pr = r.acumulado.porRede;
-  // legenda do card "acumuladas": 2 colunas × 4 linhas (Imprensa, Instagram, X, Facebook | LinkedIn, YouTube, TikTok)
+  // legenda do card "acumuladas": 2 colunas × 4 linhas (Imprensa, Instagram, X, Facebook | LinkedIn, YouTube, TikTok, Threads)
   const legenda = REDES.map((rede, i) => ({
     ...rede, n: pr[rede.chave], l: i < 4 ? 321.7 : 383.5, b: 363.1 + 12 * (i % 4),
   }));
-  const legGrafico = [[32.4, 43.9], [102.2, 113.8], [176.8, 188.3], [251.3, 262.8], [321.1, 332.6], [391, 402.5], [460.8, 472.3]] as const;
+  // legenda do gráfico: uma linha com as 8 redes, de 32,4 pt a ~563 pt (quadrado + nome a 11,5 pt)
+  const legGrafico = REDES.map((_, i) => [32.4 + i * 66.2, 43.9 + i * 66.2] as const);
   const nAc = r.acionamentos.novos;
   const comAcionamentos = useModulos().ligado('acionamentos');
   // sem risco_texto e sem status_texto, a escala sobe para o lugar do texto e os cards encolhem
