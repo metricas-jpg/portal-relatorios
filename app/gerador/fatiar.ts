@@ -16,7 +16,11 @@
  *    saber), e o anexo usa a coluna posicao_citacao da planilha.
  */
 
-const LARGURA_PX = 1300; // resolução das fatias (≈ 1,8x a largura da área em tela; ~175 dpi no PDF)
+// resolução das fatias: ~140 dpi no PDF, texto de print nítido. Era 1300 px (~175 dpi), com
+// qualidade 0,88: num relatório de 58 anexos o PDF tinha ~59 MB e salvar ficava muito lento;
+// com 1000 px e qualidade 0,80, ~34 MB (-42%), sem perda visível de leitura.
+const LARGURA_PX = 1000;
+const QUALIDADE_JPEG = 0.8;
 const SOBRA_MAX = 0.25;  // sobra menor que 25% de uma área é absorvida pela página anterior
 
 /** uma fatia pronta: endereço da imagem e se ela precisa ser reduzida para caber (sobra absorvida) */
@@ -258,7 +262,7 @@ export async function fatiarArquivo(blob: Blob, proporcoes: [number, number]): P
       if (b > a) ctx.drawImage(t.canvas, 0, t.y0 + (a - inicioTrecho), largura, b - a, 0, a - c.ini, largura, b - a);
       inicioTrecho += t.altura;
     }
-    const arquivo = await new Promise<Blob>((ok, erro) => tela.toBlob(b => (b ? ok(b) : erro(new Error('Falha ao gerar imagem'))), 'image/jpeg', 0.88));
+    const arquivo = await new Promise<Blob>((ok, erro) => tela.toBlob(b => (b ? ok(b) : erro(new Error('Falha ao gerar imagem'))), 'image/jpeg', QUALIDADE_JPEG));
     tela.width = tela.height = 0; // libera a memória do canvas
     fatias.push({ src: URL.createObjectURL(arquivo), reduzida: absorveu && i === cortes.length - 1 });
   }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useEdicao } from './Edicao';
+import { AVISO_PERDA, useEdicao } from './Edicao';
 import { useModulos } from './Modulos';
 import { filtrarPrints } from '@/lib/modulos';
 
@@ -39,9 +39,11 @@ export default function PrintController({ anexos, nomeArquivo }: { anexos: { edi
   }, []);
 
   const edicao = useEdicao();
-  const gerar = () => {
-    // modo edição: avisa se a nova ordem ainda não foi salva e desliga o modo (a tela vira o PDF)
-    if (edicao.pendentes > 0 && !window.confirm(`A nova ordem (${edicao.pendentes} ${edicao.pendentes === 1 ? 'item' : 'itens'}) ainda não foi salva na planilha. Gerar o PDF com a ordem da tela mesmo assim?`)) return;
+  const gerar = async () => {
+    // ordem ainda não gravada: grava agora; se falhar, avisa antes de gerar o PDF.
+    // Depois desliga o modo edição (a tela vira o PDF)
+    if (edicao.pendentes > 0 && !(await edicao.garantirSalvo())
+      && !window.confirm(`A nova ordem não pôde ser salva na planilha. ${AVISO_PERDA}\n\nGerar o PDF com a ordem da tela mesmo assim?`)) return;
     if (edicao.ligado) { edicao.alternar(); setTimeout(gerarAgora, 350); return; }
     gerarAgora();
   };

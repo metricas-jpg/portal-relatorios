@@ -99,11 +99,12 @@ function Grafico({ r }: { r: Dados }) {
 
 function Pagina1({ r }: { r: Dados }) {
   const pr = r.acumulado.porRede;
-  // legenda do card "acumuladas": 2 colunas × 4 linhas (Imprensa, Instagram, X, Facebook | LinkedIn, YouTube, TikTok)
+  // legenda do card "acumuladas": 2 colunas × 4 linhas (Imprensa, Instagram, X, Facebook | LinkedIn, YouTube, TikTok, Threads)
   const legenda = REDES.map((rede, i) => ({
     ...rede, n: pr[rede.chave], l: i < 4 ? 321.7 : 383.5, b: 363.1 + 12 * (i % 4),
   }));
-  const legGrafico = [[32.4, 43.9], [102.2, 113.8], [176.8, 188.3], [251.3, 262.8], [321.1, 332.6], [391, 402.5], [460.8, 472.3]] as const;
+  // legenda do gráfico: uma linha com as 8 redes, de 32,4 pt a ~563 pt (quadrado + nome a 11,5 pt)
+  const legGrafico = REDES.map((_, i) => [32.4 + i * 66.2, 43.9 + i * 66.2] as const);
   const nAc = r.acionamentos.novos;
   const comAcionamentos = useModulos().ligado('acionamentos');
   // sem risco_texto e sem status_texto, a escala sobe para o lugar do texto e os cards encolhem
@@ -231,7 +232,11 @@ function ControleTimeline({ lista, item }: { lista: ItemTimeline[]; item: ItemTi
   const k = grupo.indexOf(item);
   return (
     <span className="tl-mover print-hidden">
-      <Setas rotulo={item.texto.slice(0, 40)} podeSubir={k > 0} podeDescer={k < grupo.length - 1} onMover={d => ed.mover(lista, item.linha, d)} />
+      <Setas
+        rotulo={item.texto.slice(0, 40)} podeSubir={k > 0} podeDescer={k < grupo.length - 1}
+        onMover={d => ed.mover(lista, item.linha, d)} onPara={d => ed.moverPara(lista, item.linha, d)}
+        onVoltar={k === 0 && ed.grupoManual(lista, item.linha) ? () => ed.voltarGrupo(lista, item.linha) : undefined}
+      />
     </span>
   );
 }
@@ -353,7 +358,13 @@ function ControleAnexo({ lista, clip, n }: { lista: Dados['clippings']; clip: Da
     <div className="print-hidden w-full max-w-[595pt] -mb-3 flex items-center gap-3 rounded-t-xl border border-b-0 border-dashed border-[#00AE9D] bg-[#F2FBFA] px-4 py-2 text-xs text-[#00695F]">
       <span className="font-bold text-[#003641]">⇅ Publicação {n}</span>
       <span className="min-w-0 truncate">empatada com {grupo.length - 1} {grupo.length === 2 ? 'publicação' : 'publicações'} (coleta {clip.dataColeta.split(/[\s,]/)[0]} · post {clip.dataPost})</span>
-      <span className="ml-auto"><Setas rotulo={clip.titulo.slice(0, 40)} podeSubir={k > 0} podeDescer={k < grupo.length - 1} onMover={d => ed.mover(lista, clip.linha, d)} /></span>
+      <span className="ml-auto">
+        <Setas
+          rotulo={clip.titulo.slice(0, 40)} podeSubir={k > 0} podeDescer={k < grupo.length - 1}
+          onMover={d => ed.mover(lista, clip.linha, d)} onPara={d => ed.moverPara(lista, clip.linha, d)}
+          onVoltar={k === 0 && ed.grupoManual(lista, clip.linha) ? () => ed.voltarGrupo(lista, clip.linha) : undefined}
+        />
+      </span>
     </div>
   );
 }
