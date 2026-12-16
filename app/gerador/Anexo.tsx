@@ -53,7 +53,11 @@ export function textoCitacao(partes: number[], total: number) {
   return `Sicoob ${partes.length > 1 ? 'nas partes' : 'na parte'} ${lista} de ${total}`;
 }
 
-interface Props { clip: Clipping; indice: number; total: number; linha: string; protagonismo: string; planilha: string }
+interface Props {
+  clip: Clipping; indice: number; total: number; linha: string; protagonismo: string; planilha: string;
+  /** recorte por edição escolhido no painel ("da edição 03", "das edições 03 a 05"); vazio = todos */
+  filtro?: string;
+}
 
 function AreaPrint({ children, cheia, refArea }: { children: React.ReactNode; cheia?: boolean; refArea?: React.Ref<HTMLDivElement> }) {
   return (
@@ -64,7 +68,7 @@ function AreaPrint({ children, cheia, refArea }: { children: React.ReactNode; ch
   );
 }
 
-export default function Anexo({ clip, indice, total, linha, protagonismo, planilha }: Props) {
+export default function Anexo({ clip, indice, total, filtro = '', linha, protagonismo, planilha }: Props) {
   const id = extrairId(clip.printUrl);
   const imprensa = clip.rede === 'imp';
   // linha verde só para imprensa (em rede social a rede já está na etiqueta roxa e a autoria na caixa abaixo)
@@ -150,7 +154,8 @@ export default function Anexo({ clip, indice, total, linha, protagonismo, planil
 
   const partes = fatias?.length || 1;
   const idParte = (k: number) => `clipping-page-${clip.idUnico}${k > 1 ? `-p${k}` : ''}`;
-  const posicao = (k: number) => `Publicação ${indice + 1} de ${total}${partes > 1 ? `  ·  Parte ${k} de ${partes}` : ''}`;
+  // com recorte por edição, o leitor vê que não são todos os prints do caso: "Publicação 1 de 4 da edição 03"
+  const posicao = (k: number) => `Publicação ${indice + 1} de ${total}${filtro ? ` ${filtro}` : ''}${partes > 1 ? `  ·  Parte ${k} de ${partes}` : ''}`;
   const topo = (k: number) => (
     <div className="anexo-topo">
       <span className="anexo-topo-esq">
