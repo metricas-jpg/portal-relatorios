@@ -197,7 +197,30 @@ export function EdicaoProvider({ planilha, temPrioridade, itens, children }: {
   }, []);
 
   /** grava a nova ordem do bloco como 1, 2, 3… */
-  const numerar = useCallback(<T extends Reordenavel>(nova: T[]) => aplicar(nova.map((it, k) => [it.linha, k + 1])), [aplicar]);
+  /**
+   * Grupo de empate COMPLETO do item, na ordem atual — inclusive os itens que o filtro "prints desde a
+   * edição" esconde (duas edições fechadas no mesmo dia podem dividir um grupo).
+   */
+  const grupoCompleto = useCallback(<T extends Reordenavel>(item: T): Reordenavel[] => {
+    if (!item.grupo) return [item];
+    const vistos = new Set<number>();
+    const todos = itens.filter(i => i.grupo === item.grupo && !vistos.has(i.linha) && vistos.add(i.linha));
+    return ordenar(todos);
+  }, [itens, ordenar]);
+
+  /**
+   * Grava a nova ordem do bloco visível como 1, 2, 3… no grupo INTEIRO: os itens escondidos pelo filtro
+   * ficam nas mesmas posições, e os visíveis ocupam, na nova ordem, as posições que já eram deles. Assim,
+   * quando as outras edições voltam a aparecer, nenhuma prioridade se repete e a ordem continua a mesma.
+   */
+  const numerar = useCallback(<T extends Reordenavel>(nova: T[]) => {
+    if (!nova.length) return;
+    const todos = grupoCompleto(nova[0]);
+    const doBloco = new Set(nova.map(i => i.linha));
+    let k = 0;
+    const final = todos.every(i => !doBloco.has(i.linha)) ? nova : todos.map(i => (doBloco.has(i.linha) ? nova[k++] : i));
+    aplicar(final.map((it, n) => [it.linha, n + 1]));
+  }, [aplicar, grupoCompleto]);
 
   const mover = useCallback(<T extends Reordenavel>(lista: T[], linha: number, direcao: -1 | 1) => {
     const bloco = blocoDe(lista, linha);
@@ -217,12 +240,17 @@ export function EdicaoProvider({ planilha, temPrioridade, itens, children }: {
     numerar(destino === 'topo' ? [it, ...resto] : [...resto, it]);
   }, [numerar]);
 
-  const grupoManual = useCallback(<T extends Reordenavel>(lista: T[], linha: number) =>
-    (blocoDe(lista, linha) || []).some(it => prio(it) != null), [prio]);
+  const grupoManual = useCallback(<T extends Reordenavel>(lista: T[], linha: number) => {
+    const b = blocoDe(lista, linha);
+    return !!b && grupoCompleto(b[0]).some(it => prio(it) != null);
+  }, [prio, grupoCompleto]);
 
+  // volta o grupo inteiro (também os itens escondidos pelo filtro de edições) à ordem automática
   const voltarGrupo = useCallback(<T extends Reordenavel>(lista: T[], linha: number) => {
-    aplicar((blocoDe(lista, linha) || []).filter(it => prio(it) != null).map(it => [it.linha, null]));
-  }, [aplicar, prio]);
+    const b = blocoDe(lista, linha);
+    if (!b) return;
+    aplicar(grupoCompleto(b[0]).filter(it => prio(it) != null).map(it => [it.linha, null]));
+  }, [aplicar, prio, grupoCompleto]);
 
   const manuais = useMemo(() => {
     const comOrdem = itens.filter(it => prio(it) != null);
