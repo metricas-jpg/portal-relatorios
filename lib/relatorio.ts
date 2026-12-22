@@ -179,7 +179,12 @@ export interface Relatorio {
   acumulado: { qtd: number; desde: string; porRede: Record<Rede, number> };
   acionamentos: { linhas: Acionamento[]; novos: number; abertos: number };
   tituloMudou: string; mudou: string; tituloSignifica: string; significa: string; protagonismo: string;
+  /** gráfico por dia de COLETA (padrão; sem Data Coleta, usa a do post) */
   grafico: DiaGrafico[];
+  /** o mesmo gráfico por dia de POST (sem Data do post, usa a de coleta) */
+  graficoPost: DiaGrafico[];
+  /** menções sem Data do post (no gráfico por post, entram pela Data Coleta) */
+  semPostGrafico: number;
   timeline: ItemTimeline[];
   analise: { revisao: string; manchete: string; papel: string; centro: string; gatilhos: string[] };
   leitura: string;
@@ -332,15 +337,24 @@ export function montarRelatorio(dados: RelatorioDados): Relatorio {
   const detalheNovas = geral.novas_mencoes_detalhe ||
     (maisRecente ? `Última: ${ddmm(maisRecente.dPost!)} (${nomeVeiculo(maisRecente)})` : 'nesta edição');
 
-  // ---------- gráfico: por dia de COLETA (sem Data Coleta, usa a data do post) ----------
-  const dias = new Map<number, DiaGrafico>();
-  doSicoob.filter(r => r.dRef).forEach(r => {
-    const k = chaveDia(r.dRef!);
-    if (!dias.has(k)) dias.set(k, { rotulo: ddmm(r.dRef!), porRede: zeroRedes(), total: 0 });
-    const d = dias.get(k)!; d.porRede[r.rede!] += vol(r); d.total += vol(r);
-  });
-  const grafico = [...dias.entries()].sort((a, b) => a[0] - b[0]).map(([, d]) => d);
-  if (grafico.length > 21) avisos.push(`O gráfico tem ${grafico.length} dias com menções; para não sobrepor, parte das datas do eixo fica oculta${grafico.length > 46 ? ' e os números acima das barras também' : ''}.`);
+  // ---------- gráfico: por dia de COLETA (padrão) ou de POST (escolha do painel "Montar relatório");
+  // sem a data escolhida, usa a outra ----------
+  const montarGrafico = (dataDe: (r: Reg) => DataLida | null) => {
+    const dias = new Map<number, DiaGrafico>();
+    doSicoob.forEach(r => {
+      const dt = dataDe(r);
+      if (!dt) return;
+      const k = chaveDia(dt);
+      if (!dias.has(k)) dias.set(k, { rotulo: ddmm(dt), porRede: zeroRedes(), total: 0 });
+      const d = dias.get(k)!; d.porRede[r.rede!] += vol(r); d.total += vol(r);
+    });
+    return [...dias.entries()].sort((a, b) => a[0] - b[0]).map(([, d]) => d);
+  };
+  const grafico = montarGrafico(r => r.dColeta || r.dPost);
+  const graficoPost = montarGrafico(r => r.dPost || r.dColeta);
+  const semPostGrafico = doSicoob.filter(r => !r.dPost && r.dColeta).length;
+  const maxDias = Math.max(grafico.length, graficoPost.length);
+  if (maxDias > 21) avisos.push(`O gráfico tem até ${maxDias} dias com menções; para não sobrepor, parte das datas do eixo fica oculta${maxDias > 46 ? ' e os números acima das barras também' : ''}.`);
 
   // ---------- linha do tempo (acumulada até a edição escolhida) ----------
   const itens = regs.filter(r => r.mostrarTimeline).map((r, ordem) => {
@@ -480,7 +494,7 @@ export function montarRelatorio(dados: RelatorioDados): Relatorio {
     tituloMudou: geral.titulo_o_que_mudou || 'O QUE MUDOU', mudou: geral.o_que_mudou || '',
     tituloSignifica: geral.titulo_o_que_significa || 'O QUE SIGNIFICA PARA O SICOOB', significa: geral.o_que_significa || '',
     protagonismo: geral.protagonismo || '',
-    grafico, timeline, temPrioridade: !!dados.temPrioridade,
+    grafico, graficoPost, semPostGrafico, timeline, temPrioridade: !!dados.temPrioridade,
     analise: {
       revisao: geral.analise_revisao_data || '', manchete: geral.analise_caso || '',
       papel: geral.papel_sicoob || '', centro: geral.centro_pauta || '',
