@@ -89,7 +89,7 @@ export default async function RelatorioPage({ params, searchParams }: Props) {
   ).size;
 
   return (
-    <ModulosProvider planilha={planilha} edicao={atual.numero} contagem={contagens(r)} semColeta={r.timeline.filter(i => i.tom !== 'next' && !i.dataColeta).length}
+    <ModulosProvider planilha={planilha} edicao={atual.numero} contagem={contagens(r)} semColeta={r.timeline.filter(i => i.tom !== 'next' && !i.dataColeta).length} semPostGrafico={r.semPostGrafico}
       edicoesAte={r.edicoesAte} edicoesAnexos={r.clippings.map(c => c.edicao)}>
     <EdicaoProvider planilha={planilha} temPrioridade={r.temPrioridade} itens={[...r.timeline, ...r.clippings]}>
     <div className="doc">

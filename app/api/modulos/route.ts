@@ -9,7 +9,7 @@ import { ehDataTimeline, ehFiltroPrints, ehModulo, type EscolhaSalva, type Escol
 /**
  * Módulos escolhidos no gerador, compartilhados pela equipe.
  * GET ?planilha=ID → { compartilhado, salvas: { "1": { desligados, dataTimeline, prints, por, em }, ... } }
- * POST { planilha, edicao, desligados, dataTimeline?, prints? } → grava a escolha daquela edição.
+ * POST { planilha, edicao, desligados, dataTimeline?, dataGrafico?, prints? } → grava a escolha daquela edição.
  * Sem armazenamento configurado, responde compartilhado: false e o navegador guarda localmente.
  */
 
@@ -39,6 +39,7 @@ export async function GET(req: NextRequest) {
         salvas[lista[i]] = {
           desligados: (v.desligados || []).filter(ehModulo),
           ...(ehDataTimeline(v.dataTimeline) ? { dataTimeline: v.dataTimeline } : {}),
+          ...(ehDataTimeline(v.dataGrafico) ? { dataGrafico: v.dataGrafico } : {}),
           ...(ehFiltroPrints(v.prints) ? { prints: v.prints } : {}),
           por: v.por || '', em: v.em || '',
         };
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const email = await quem();
   if (!email) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
-  const c = (await req.json().catch(() => ({}))) as { planilha?: unknown; edicao?: unknown; desligados?: unknown; dataTimeline?: unknown; prints?: unknown };
+  const c = (await req.json().catch(() => ({}))) as { planilha?: unknown; edicao?: unknown; desligados?: unknown; dataTimeline?: unknown; dataGrafico?: unknown; prints?: unknown };
   const edicao = Number(c.edicao);
   if (!(await planilhaValida(c.planilha)) || !Number.isInteger(edicao) || edicao < 1 || edicao > 999 || !Array.isArray(c.desligados)) {
     return NextResponse.json({ error: 'Requisição inválida' }, { status: 400 });
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
   const salva: EscolhaSalva = {
     desligados: [...new Set(c.desligados.filter(ehModulo))],
     dataTimeline: ehDataTimeline(c.dataTimeline) ? c.dataTimeline : 'post',
+    dataGrafico: ehDataTimeline(c.dataGrafico) ? c.dataGrafico : 'coleta',
     prints: ehFiltroPrints(c.prints) ? c.prints : 'todos',
     por: email, em: new Date().toISOString(),
   };

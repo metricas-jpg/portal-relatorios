@@ -49,7 +49,9 @@ export function rotuloDoEixo(passo: number): { angulo: number; fonte: number; ca
 }
 
 function Grafico({ r }: { r: Dados }) {
-  const dias = r.grafico;
+  // por dia de coleta (padrão) ou de post, conforme o painel "Montar relatório"
+  const { dataGrafico } = useModulos();
+  const dias = dataGrafico === 'post' ? r.graficoPost : r.grafico;
   // Geometria do original (pt). A barra mais alta nunca passa de --altmax (121,2pt, menos o que a
   // página elástica tirar), seja o maior dia 6 ou 600.
   const X0 = 43, X1 = 552.4, BASE = 741.2, LARG_MAX = 25.3;
@@ -98,6 +100,7 @@ function Grafico({ r }: { r: Dados }) {
 }
 
 function Pagina1({ r }: { r: Dados }) {
+  const { dataGrafico } = useModulos();
   const pr = r.acumulado.porRede;
   // legenda do card "acumuladas": 2 colunas × 4 linhas (Imprensa, Instagram, X, Facebook | LinkedIn, YouTube, TikTok, Threads)
   const legenda = REDES.map((rede, i) => ({
@@ -202,7 +205,7 @@ function Pagina1({ r }: { r: Dados }) {
       <span className="t wrap z9 lh119 c-texto lim" data-elastico="O que significa para o Sicoob" data-ideal="5" style={st(mv(509, SEP), 162, lim(5, 404))}>{rico(r.significa)}</span>
 
       {/* gráfico */}
-      <span className="t z75 b sp c-pet" style={st(mv(579.9, G), 32.4)}>MENÇÕES AO SICOOB POR DIA DE COLETA, POR REDE</span>
+      <span className="t z75 b sp c-pet" style={st(mv(579.9, G), 32.4)}>MENÇÕES AO SICOOB POR DIA DE {dataGrafico === 'post' ? 'POSTAGEM' : 'COLETA'}, POR REDE</span>
       <span className="t z7 i c-cinza r" style={st(mv(579.4, G), undefined, { right: 'calc(var(--W) - 563pt)' })}>O total acumulado ({r.acumulado.qtd}) fica no indicador acima, fora do gráfico</span>
       {legGrafico.map(([q, t], i) => (
         <Fragment key={i}>

@@ -18,6 +18,8 @@ export type Selecao = Record<ModuloId, boolean>;
 /** que data aparece ao lado de cada item da linha do tempo (a ordem não muda) */
 export type DataTimeline = 'post' | 'coleta';
 export const ehDataTimeline = (v: unknown): v is DataTimeline => v === 'post' || v === 'coleta';
+/** por qual data o gráfico da página 1 agrupa as menções (padrão: coleta, como sempre foi) */
+export type DataGrafico = DataTimeline;
 
 /**
  * Quais prints entram nos anexos (para enxugar o PDF). Guarda a intenção, não só o número:
@@ -59,7 +61,7 @@ export function rotuloPrints(filtro: FiltroPrints, atual: number, edicoes: numbe
 }
 
 /** escolha salva de uma edição (escolhas antigas não têm dataTimeline nem prints: valem 'post' e 'todos') */
-export interface EscolhaSalva { desligados: ModuloId[]; dataTimeline?: DataTimeline; prints?: FiltroPrints; por: string; em: string }
+export interface EscolhaSalva { desligados: ModuloId[]; dataTimeline?: DataTimeline; dataGrafico?: DataGrafico; prints?: FiltroPrints; por: string; em: string }
 export type EscolhasSalvas = Record<string, EscolhaSalva>;
 
 export const IDS = MODULOS.map(m => m.id) as ModuloId[];
@@ -90,18 +92,19 @@ export type Origem =
   | { tipo: 'anterior'; edicao: number; por: string; em: string }
   | { tipo: 'padrao' };
 
-export interface Resolvida { selecao: Selecao; dataTimeline: DataTimeline; prints: FiltroPrints; origem: Origem }
+export interface Resolvida { selecao: Selecao; dataTimeline: DataTimeline; dataGrafico: DataGrafico; prints: FiltroPrints; origem: Origem }
 export function resolver(salvas: EscolhasSalvas, edicao: number, cont: Record<ModuloId, number>): Resolvida {
   const dataDe = (e: EscolhaSalva) => (ehDataTimeline(e.dataTimeline) ? e.dataTimeline : 'post');
+  const graficoDe = (e: EscolhaSalva): DataGrafico => (ehDataTimeline(e.dataGrafico) ? e.dataGrafico : 'coleta');
   const printsDe = (e: EscolhaSalva) => (ehFiltroPrints(e.prints) ? e.prints : 'todos');
   const propria = salvas[String(edicao)];
-  if (propria) return { selecao: selecaoDe(propria.desligados), dataTimeline: dataDe(propria), prints: printsDe(propria), origem: { tipo: 'edicao', edicao, por: propria.por, em: propria.em } };
+  if (propria) return { selecao: selecaoDe(propria.desligados), dataTimeline: dataDe(propria), dataGrafico: graficoDe(propria), prints: printsDe(propria), origem: { tipo: 'edicao', edicao, por: propria.por, em: propria.em } };
   const anterior = Object.keys(salvas).map(Number).filter(n => n < edicao).sort((x, y) => y - x)[0];
   if (anterior != null) {
     const s = salvas[String(anterior)];
-    return { selecao: selecaoDe(s.desligados), dataTimeline: dataDe(s), prints: printsDe(s), origem: { tipo: 'anterior', edicao: anterior, por: s.por, em: s.em } };
+    return { selecao: selecaoDe(s.desligados), dataTimeline: dataDe(s), dataGrafico: graficoDe(s), prints: printsDe(s), origem: { tipo: 'anterior', edicao: anterior, por: s.por, em: s.em } };
   }
-  return { selecao: padrao(cont), dataTimeline: 'post', prints: 'todos', origem: { tipo: 'padrao' } };
+  return { selecao: padrao(cont), dataTimeline: 'post', dataGrafico: 'coleta', prints: 'todos', origem: { tipo: 'padrao' } };
 }
 
 /** a que módulo um aviso do painel amarelo se refere (null = geral, sempre aparece) */
